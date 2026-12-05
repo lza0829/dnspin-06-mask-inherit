@@ -1,5 +1,5 @@
-from app.db import 连接
-from app.modules import 析钉栈
+from app.db import 连接, 预置目录
+from app.modules import 析钉栈, 掩码继承
 
 空桩说明 = {
     "半截回填回滚": "空桩待实装",
@@ -22,7 +22,7 @@ from app.modules import 析钉栈
     "区迁格闸": "空桩待实装",
     "悬空键收口": "空桩待实装",
     "正负热切": "空桩待实装",
-    "掩码继承": "空桩待实装",
+    "掩码继承": "已实装 · 06-mask-inherit",
     "同票核证": "空桩待实装"
 }
 
@@ -34,11 +34,15 @@ def 初始化库() -> None:
         for 名, 说明 in 空桩说明.items():
             c.execute(
                 "INSERT OR IGNORE INTO 空桩(名,说明,态) VALUES(?,?,?)",
-                (名, 说明, "空"),
+                (名, 说明, "空" if 名 != "掩码继承" else "实"),
             )
+        c.execute(
+            "UPDATE 空桩 SET 说明=?, 态=? WHERE 名='掩码继承'",
+            (空桩说明["掩码继承"], "实"),
+        )
         if c.execute("SELECT COUNT(*) FROM 权威源").fetchone()[0] == 0:
             析钉栈.清场归零(c)
         else:
-            c.commit()
+            掩码继承.种子(c, 预置目录)
     finally:
         c.close()

@@ -19,7 +19,10 @@ CREATE TABLE IF NOT EXISTS 正缓存格 (
   应答摘要 TEXT NOT NULL,
   TTL秒 INTEGER NOT NULL,
   入时 REAL NOT NULL,
-  态 TEXT NOT NULL
+  态 TEXT NOT NULL,
+  掩继号 TEXT NOT NULL DEFAULT '',
+  掩码世代 INTEGER NOT NULL DEFAULT 0,
+  父键 TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS 负缓存格 (
   格号 TEXT PRIMARY KEY,
@@ -50,7 +53,8 @@ CREATE TABLE IF NOT EXISTS 命中账 (
   问号 TEXT NOT NULL,
   名键 TEXT NOT NULL,
   命中态 TEXT NOT NULL,
-  时 REAL NOT NULL
+  时 REAL NOT NULL,
+  掩继号 TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS 空桩 (
   名 TEXT PRIMARY KEY,
@@ -65,7 +69,10 @@ CREATE TABLE IF NOT EXISTS 半截脏 (
 
 
 def 初始化(c) -> None:
+    from app.modules import 掩码继承
+
     c.executescript(DDL)
+    掩码继承.初始化(c)
     c.commit()
 
 
@@ -78,13 +85,14 @@ def _摘要(s: str) -> str:
 
 
 def 清场归零(c) -> dict:
+    from app.modules import 掩码继承
+
     for t in (
         "问询池",
         "正缓存格",
         "负缓存格",
         "寿期扫",
         "命中账",
-        "权威答",
         "半截脏",
     ):
         c.execute(f"DELETE FROM {t}")
@@ -101,6 +109,7 @@ def 清场归零(c) -> dict:
     c.execute("DELETE FROM 半截脏")
     c.execute("INSERT INTO 半截脏(键,脏) VALUES('回填',0)")
     c.commit()
+    掩码继承.种子(c)
     return {"ok": True, "权威源": 2}
 
 
@@ -178,6 +187,17 @@ def 扫废到期(c, 现在: float | None = None) -> dict:
 
 
 def 权威刷新回填(c, 名键: str = "svc.local") -> dict:
+    from app.modules import 掩码继承
+
+    if 掩码继承.是子键(c, 名键):
+        校验 = 掩码继承.校继承(c, 名键)
+        if not 校验["ok"]:
+            return {**校验, "名键": 名键, "入口": "权威刷新回填"}
+        权 = c.execute("SELECT * FROM 权威答 WHERE 名键=?", (名键,)).fetchone()
+        if not 权:
+            return {"ok": False, "错码": "权威无答", "名键": 名键}
+        出 = 掩码继承.子键回填(c, 校验["父键"], 名键, 新摘要=权["应答摘要"])
+        return {**出, "名键": 名键, "入口": "权威刷新回填"}
     权 = c.execute("SELECT * FROM 权威答 WHERE 名键=?", (名键,)).fetchone()
     if not 权:
         return {"ok": False, "错码": "权威无答", "名键": 名键}
@@ -206,6 +226,8 @@ def 半截回填(c, 名键: str = "api.edge") -> dict:
 
 
 def 析核对(c) -> dict:
+    from app.modules import 掩码继承
+
     正活 = c.execute("SELECT COUNT(*) FROM 正缓存格 WHERE 态='活'").fetchone()[0]
     负活 = c.execute("SELECT COUNT(*) FROM 负缓存格 WHERE 态='活'").fetchone()[0]
     权威 = c.execute("SELECT COUNT(*) FROM 权威答").fetchone()[0]
@@ -215,7 +237,17 @@ def 析核对(c) -> dict:
     开源 = c.execute("SELECT COUNT(*) FROM 权威源 WHERE 态='开'").fetchone()[0]
     环占用对齐 = 正活 >= 0 and 开源 > 0
     水位未越尾 = True
-    核对位 = "通过" if (环占用对齐 and not 半截脏 and 命中 >= 0) else "未齐"
+    掩继 = 掩码继承.核掩继承(c)
+    掩继齐 = (
+        not 掩继["红"]
+        and 掩继["半写证"] == 0
+        and 掩继["掩继态"] not in ("邻父子串", "双钉混写", "旧掩")
+    )
+    核对位 = (
+        "通过"
+        if (环占用对齐 and not 半截脏 and 命中 >= 0 and 掩继齐)
+        else "未齐"
+    )
     return {
         "核对位": 核对位,
         "正格活": 正活,
@@ -225,6 +257,8 @@ def 析核对(c) -> dict:
         "半截脏": 半截脏,
         "环占用对齐": 环占用对齐,
         "水位未越尾": 水位未越尾,
+        "掩继": 掩继,
+        "掩继齐": 掩继齐,
     }
 
 
@@ -238,6 +272,10 @@ def 列表(c, 名: str) -> list[dict[str, Any]]:
         "权威答",
         "命中账",
         "空桩",
+        "掩码世代",
+        "父子挂",
+        "继承证",
+        "掩码继承样",
     }
     if 名 not in 允许:
         raise ValueError(f"未知表:{名}")
@@ -246,6 +284,7 @@ def 列表(c, 名: str) -> list[dict[str, Any]]:
 
 
 def 情概况(c) -> dict:
+    掩 = c.execute("SELECT 世代,档位 FROM 掩码世代 WHERE 父键='svc.local'").fetchone()
     return {
         "问询": c.execute("SELECT COUNT(*) FROM 问询池").fetchone()[0],
         "正活": c.execute("SELECT COUNT(*) FROM 正缓存格 WHERE 态='活'").fetchone()[0],
@@ -253,4 +292,7 @@ def 情概况(c) -> dict:
         "命中": c.execute("SELECT COUNT(*) FROM 命中账").fetchone()[0],
         "权威开": c.execute("SELECT COUNT(*) FROM 权威源 WHERE 态='开'").fetchone()[0],
         "空桩": c.execute("SELECT COUNT(*) FROM 空桩").fetchone()[0],
+        "掩码世代": 掩["世代"] if 掩 else 0,
+        "掩码档位": 掩["档位"] if 掩 else "",
+        "继承证": c.execute("SELECT COUNT(*) FROM 继承证 WHERE 态='活'").fetchone()[0],
     }
